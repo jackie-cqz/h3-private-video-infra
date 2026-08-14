@@ -1,76 +1,84 @@
 # H3 Private Video Infra
 
-面向私有网络部署的 MiniMax H3 视频生成基础设施。项目提供 FastAPI Gateway、固定白名单 ComfyUI workflow、单图 I2V 内存输入、四卡调度、流式 MP4 返回，以及可审计的内容生命周期清理。
+[简体中文](./docs/README.zh-CN.md)
 
-> [!IMPORTANT]
-> 当前完成 M1～M4，正在进入 M5 安全加固与正式发布验收，状态仍是 **NOT_READY**。不要在完成 swap/core dump、网络边界、日志审计、正式客户端和许可证 Gate 之前直接作为公网生产服务使用。
+A private-network video generation service for MiniMax H3. It provides an authenticated HTTPS gateway, fixed and auditable ComfyUI workflows, in-memory image input, multi-GPU scheduling, MP4 delivery, and explicit content-lifecycle controls.
 
-## 核心能力
+> [!WARNING]
+> This project is under active development and is not production-ready. Complete the deployment security checks, network hardening, log review, client end-to-end validation, and model-license review before exposing it to real users.
 
-- T2V 与单图 I2V，固定 `768×768`，支持 5/10/15 秒、24fps 和可选音频。
-- HTTPS REST API、SSE 进度、Bearer Token、owner 隔离、幂等创建、限流与稳定错误码。
-- 固定摘要的 T2V/I2V workflow，只允许替换 Prompt、时长、步数、seed 等受控字段；拒绝任意节点图、路径、Shell、表达式和外部网络节点。
-- I2V 参考图通过一次性 loopback capability 从 Gateway RAM 交给 Worker，不调用 ComfyUI 文件上传或默认图片加载节点。
-- 最终 H.264/AAC-LC MP4 通过匿名 pipe 编码；默认在 Gateway 内存中等待客户端下载并 ACK。
-- 四个独立 Worker 固定绑定 GPU0～3，使用全局 FIFO、单 Worker 并发 1、队列/owner/Token 配额及故障隔离。
-- cgroup-aware 四级内存压力策略：`NORMAL / PRESSURE / CRITICAL / EMERGENCY`。
-- 最终结果支持部署级 `memory`（默认）或 `persistent` 受控缓存；客户端不能选择服务器路径或存储模式。
+## Highlights
 
-模型权重、ComfyUI 运行时、虚拟环境、凭据、生成视频和运行状态均不进入 Git 仓库。
+- Text-to-video and single-image image-to-video generation.
+- Fixed `768×768` output with 5, 10, or 15 second durations at 24 fps.
+- Optional generated audio encoded as AAC-LC alongside H.264 video.
+- HTTPS REST API, SSE progress, bearer authentication, owner isolation, idempotency, rate limits, and stable error codes.
+- Digest-pinned T2V and I2V workflows with strict node, field, path, and model allowlists.
+- Reference images transferred from Gateway RAM through a one-use loopback capability; ComfyUI file uploads and filesystem image loaders remain disabled.
+- Anonymous FFmpeg pipes with no Worker-side frame directory, preview, or temporary MP4.
+- Four independently supervised GPU Workers, a global FIFO, per-Worker concurrency of one, and queue/owner/token quotas.
+- Cgroup-aware host-memory pressure control with `NORMAL`, `PRESSURE`, `CRITICAL`, and `EMERGENCY` states.
+- Deployment-selected final-result storage: in-memory by default, or an explicitly controlled short-lived disk cache.
 
-## 当前进度
+Model weights, ComfyUI checkouts, virtual environments, credentials, generated media, and runtime state are intentionally excluded from this repository.
 
-| 里程碑 | 状态 | 内容 |
-|---|---|---|
-| M1 | DONE | Gateway、认证、任务状态机、上传、SSE、下载、ACK/TTL 和 Mock Worker |
-| M2 | DONE | 单卡 T2V、私有节点、内存编码、运行时锁定、真实 A100 验证 |
-| M3 | DONE | 单图 I2V、一次性内存资产链路、异常与取消清理 |
-| M4 | DONE | 四卡拓扑、全局 FIFO、配额、故障恢复、内存水位与负载验证 |
-| M5 | NOT STARTED | 生产安全加固、22 项验收、正式客户端 E2E、运维与许可证 Gate |
-
-详细证据见 [开发进度](./H3_Private_Server_PROGRESS.md)，实施顺序见 [优先级计划](./H3_Private_Server_PRIORITY_PLAN.md)。
-
-## 架构
+## Architecture
 
 ```text
 Remote client
     │ HTTPS: JSON / SSE / raw image bytes / MP4 bytes
     ▼
-FastAPI Gateway (single process)
-    ├── Auth + owner isolation + rate limits
-    ├── RAM Job Registry + global FIFO
-    ├── in-memory asset/result lifecycle
-    └── optional controlled final-MP4 disk cache
+FastAPI Gateway (one process)
+    ├── authentication, ownership, rate limits
+    ├── in-memory Job Registry and global FIFO
+    ├── in-memory asset lifecycle
+    └── memory or controlled-disk final-result store
              │ loopback only
              ├── Worker 0 ── GPU 0 ── ComfyUI :8188
              ├── Worker 1 ── GPU 1 ── ComfyUI :8189
              ├── Worker 2 ── GPU 2 ── ComfyUI :8190
              └── Worker 3 ── GPU 3 ── ComfyUI :8191
                     │
-                    └── private progress / memory asset / video output nodes
+                    └── private progress, memory-asset, and video-output nodes
                               └── anonymous FFmpeg pipes
 ```
 
-Gateway 是唯一面向客户端的服务。ComfyUI、资产 broker 和结果 callback 均只监听 loopback，不应暴露到局域网或公网。
+The Gateway is the only client-facing service. ComfyUI, the asset broker, and result callbacks must remain bound to loopback.
 
-## 环境要求
+## Supported API profile
 
-开发与自动化测试：
+| Capability | Supported values |
+|---|---|
+| Modes | `t2v`, single-image `i2v` |
+| Resolution | `768×768` |
+| Duration | `5`, `10`, `15` seconds |
+| Frame rate | 24 fps |
+| Audio | on or off |
+| Result | H.264/AAC-LC MP4 |
+| Progress | polling and SSE |
+| Download | complete response from byte zero; Range is not supported |
+| Result lifetime | ACK, DELETE, hard TTL, failure, cancellation, or shutdown |
+
+Clients should discover the effective limits and enabled modes through `GET /v1/capabilities` instead of hard-coding server assumptions.
+
+## Requirements
+
+For development and automated tests:
 
 - Python `3.13`
-- FFmpeg/ffprobe（媒体集成测试需要）
+- FFmpeg and ffprobe for media integration tests
 
-当前经过验证的真实生成环境：
+The currently qualified real-generation host uses:
 
 - 4× NVIDIA A100 40GB
-- NVIDIA r560 / CUDA 12.6 compatibility
-- FP8 H3 模型 profile
-- 至少 384GiB cgroup-aware 有效主机内存
-- ComfyUI、PyTorch、workflow、模型大小与 SHA-256 必须匹配 [`deploy/m2/runtime.lock.json`](./deploy/m2/runtime.lock.json)
+- NVIDIA r560 with the CUDA 12.6 compatibility path
+- the FP8 H3 model profile
+- at least 384 GiB of cgroup-aware effective host memory
+- exact ComfyUI, PyTorch, workflow, model-size, and SHA-256 identities from [`deploy/m2/runtime.lock.json`](./deploy/m2/runtime.lock.json)
 
-这不是最低硬件承诺；它只是当前经过实测的基线。INT8/r580 仍是条件性优化，不是首次跑通的必需项。
+These values describe the tested baseline, not a universal minimum hardware guarantee. The launcher does not download models or packages and does not silently fall back to another runtime profile.
 
-## 获取代码与运行测试
+## Install and test
 
 ```bash
 git clone https://github.com/jackie-cqz/h3-private-video-infra.git
@@ -81,9 +89,9 @@ python3.13 -m venv .venv
 PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest
 ```
 
-## 开发模式：Mock Gateway
+## Credentials
 
-Mock backend 不需要 GPU，适合客户端契约联调。先在受保护路径创建权限为 `0600` 的凭据文件：
+The Gateway reads credentials from a protected file, preferably on tmpfs or through a service-manager credential mount. The file must not be committed.
 
 ```json
 {
@@ -99,15 +107,19 @@ Mock backend 不需要 GPU，适合客户端契约联调。先在受保护路径
 }
 ```
 
-生成 secret：
+Generate a secret with:
 
 ```bash
 python3.13 -c 'import secrets; print(secrets.token_urlsafe(32))'
 ```
 
-客户端使用的完整 Token 是 `h3p.<kid>.<secret>`。服务端文件只保存上面展示的 `secret` 字段，不保存拼接后的 Bearer 值。
+The client bearer value is `h3p.<kid>.<secret>`. The credential document stores only the `secret` field, not the composed bearer value. Plaintext token environment variables are rejected.
 
-准备 TLS 证书后启动 Gateway：
+## Run the development Gateway
+
+The default backend is a deterministic Mock Worker suitable for API and client integration. It does not require a GPU.
+
+After preparing a mode-`0600` credential file and a TLS certificate:
 
 ```bash
 export H3_CREDENTIALS_FILE=/run/credentials/h3-tokens.json
@@ -124,17 +136,17 @@ export H3_TLS_KEY_FILE=/run/credentials/h3-gateway.key
   --ssl-keyfile "$H3_TLS_KEY_FILE"
 ```
 
-除进程内测试外，客户端协议只允许 HTTPS。证书必须覆盖 Gateway 的 DNS 名或 IP，客户端必须验证受信任 CA；不要使用 `verify=False`。
+The external client contract is HTTPS-only. Certificates must cover the Gateway DNS name or IP address, and clients must validate a trusted CA. Plain HTTP is reserved for process-local tests.
 
-## 真实四卡服务
+## Run the GPU service
 
-模型和 ComfyUI 运行时不会自动下载。先按 [M2 运行时指南](./deploy/m2/README.md) 放置并校验模型，再启动四个固定 Worker：
+Prepare the pinned ComfyUI checkout, privacy patch, Python environment, and model files by following the [single-GPU runtime guide](./deploy/m2/README.md). Start the fixed four-Worker topology with:
 
 ```bash
 H3_M4_PROFILE=compatibility_fp8 bash deploy/m4/start_workers.sh
 ```
 
-配置同一 FP8 profile 的 Gateway：
+Then start a Gateway configured for the same FP8 profile:
 
 ```bash
 export H3_ENVIRONMENT=production
@@ -158,13 +170,13 @@ export H3_RESULT_STORAGE_MODE=memory
   --ssl-keyfile /run/credentials/h3-gateway.key
 ```
 
-`0.0.0.0` 只表示监听所有本机接口；仍必须通过私网地址、防火墙或受审反向代理限制访问。四卡绑定、故障恢复和内存水位配置见 [M4 部署指南](./deploy/m4/README.md)。
+Binding to `0.0.0.0` does not make the service safe for the public Internet. Restrict it to a reviewed private network using host firewall rules or a trusted reverse proxy. See the [four-GPU deployment guide](./deploy/m4/README.md) for topology, recovery, and memory-pressure settings.
 
-## 客户端调用
+## Client usage
 
-完整协议见 [客户端 API 文档](./H3_Private_Server_CLIENT_API.md)。服务端返回的是标准 MP4 原始字节，客户端不需要额外的媒体接收服务。
+The public protocol is documented in [H3_Private_Server_CLIENT_API.md](./H3_Private_Server_CLIENT_API.md). The result endpoint returns standard MP4 bytes; a client does not need a separate media-receiver service.
 
-仓库内含一个简易 HTTPS T2V 客户端。将完整 Bearer Token 写入权限为 `0600` 的 `/dev/shm/h3-private-client-token`，然后执行：
+The repository includes a small HTTPS T2V client. Store the complete bearer token in a mode-`0600` file at `/dev/shm/h3-private-client-token`, then run:
 
 ```bash
 .venv/bin/python scripts/generate_from_service.py \
@@ -174,60 +186,70 @@ export H3_RESULT_STORAGE_MODE=memory
   --steps 20
 ```
 
-不传位置参数时，程序会交互式读取 Prompt，避免它出现在 shell history。客户端下载 MP4、校验 size/SHA-256、写入本机私有输出目录后发送 ACK；服务端随后清理结果。
+With no positional argument, the client reads the Prompt interactively so it does not enter shell history. It downloads the MP4, validates size and SHA-256, writes the verified media to a private local directory, and then acknowledges the server result.
 
-I2V 的调用顺序是：创建任务 → 取得服务端生成的 `asset_id` → 上传原始 PNG/JPEG/WebP 字节 → submit → 下载与校验 → ACK。参考图不要放在 JSON、Base64、multipart 或服务器路径中。
+The I2V flow is:
 
-## 结果存储与隐私边界
+1. Create an `i2v` job.
+2. Read the server-generated `asset_id` from the response.
+3. Upload raw PNG, JPEG, or WebP bytes with content length and SHA-256 headers.
+4. Submit the job with an empty request body.
+5. Poll or consume SSE until the result is ready.
+6. Download and verify the MP4.
+7. Send ACK with `size_bytes` and `sha256`.
 
-### `memory`（默认）
+Do not put the image in JSON, Base64, multipart, or a server filesystem path.
 
-输入、Prompt、中间数据和最终 MP4 均只由应用保存在 RAM/VRAM；ACK、DELETE、TTL、失败、取消或 shutdown 后执行 best-effort 覆盖和引用释放。该模式不会由应用创建最终媒体文件。
+## Result storage and privacy
 
-这不是“物理不可取证”的绝对承诺。严格 Zero-persistence 还依赖禁用 swap/core dump、限制管理员权限、审计所有日志源和完成 M5 生产启动检查。
+### Memory mode
 
-### `persistent`
+`memory` is the default. Inputs, Prompts, intermediate data, and the final MP4 remain in application-managed RAM/VRAM. ACK, DELETE, TTL expiry, failure, cancellation, and shutdown trigger best-effort overwrite and reference release. The application does not create a final media file in this mode.
 
-只有最终编码 MP4 可以进入管理员预建的专用目录；输入、Prompt、latent、帧和音频中间数据仍保持内存链路。该目录使用随机 0600 文件、原子发布、配额和最小剩余空间检查，并在 ACK/TTL/DELETE/失败/取消/shutdown/下次启动时清理。
+This is not an absolute claim of physical non-recoverability. A strict zero-persistence deployment also requires disabled swap and core dumps, controlled administrator access, audited logs, and production startup checks.
 
-它是短生命周期结果缓存，不是图库、归档或重启恢复机制，也不能声明 Zero-persistence。详细配置见 [优先级计划中的 M2-08](./H3_Private_Server_PRIORITY_PLAN.md)。
+### Persistent mode
 
-## 安全设计摘要
+`persistent` allows only the final encoded MP4 to enter an operator-created dedicated result directory. Inputs, Prompts, latent state, frames, and intermediate audio remain on the memory path. The store uses random mode-`0600` files, no-replace atomic publication, capacity limits, minimum-free-space checks, and lifecycle deletion.
 
-- Token 不允许通过 query、cookie、命令行或普通环境变量传入服务端。
-- 未知 job 与跨 owner 访问统一返回 404，避免对象枚举。
-- 日志采用允许字段列表，不记录 Prompt、媒体、完整 job ID、SHA、路径或 workflow。
-- 生产模式拒绝 Mock backend、多 ASGI worker、debug/access log 和缺失凭据。
-- Worker 固定 loopback，禁用 ComfyUI 默认上传、预览、API 节点和持久化 SQLite。
-- 生成任务不会在故障后自动转移或重放到其他 GPU。
+This mode is a short-lived result cache, not a gallery, archive, or restart-recovery mechanism. It does not qualify as zero-persistence.
 
-这些是工程控制而不是完整安全认证。最终威胁模型、验收条目和剩余风险以 [PRD](./H3_Private_Server_PRD.md) 与 [进度文档](./H3_Private_Server_PROGRESS.md) 为准。
+## Security boundaries
 
-## 目录结构
+- Job-scoped APIs require authentication and owner matching.
+- Unknown jobs and cross-owner access produce the same not-found response.
+- Arbitrary ComfyUI graphs, external paths, shell nodes, and general network nodes are rejected.
+- Production mode rejects Mock Workers, multiple ASGI workers, debug/access logging, and missing credentials.
+- Logs use an allowlist and exclude Prompts, media, full job IDs, hashes, paths, and workflow bodies.
+- Workers are loopback-only and run with previews, API nodes, default uploads, and persistent SQLite disabled.
+- A failed task is not automatically replayed on another GPU.
+
+These controls are not a security certification. Review the [product requirements](./H3_Private_Server_PRD.md), [priority plan](./H3_Private_Server_PRIORITY_PLAN.md), and [implementation evidence](./H3_Private_Server_PROGRESS.md) before deployment.
+
+## Repository layout
 
 ```text
-app/                Gateway、调度、Worker、存储与安全实现
-custom_nodes/       三个审计过的 ComfyUI 私有节点
-deploy/m2/          单卡运行时锁、校验器、隐私补丁与 launcher
-deploy/m4/          四卡拓扑、内存 profile 与 supervisor
-h3_private_runtime/ Worker tmpfs 中使用的最小私有运行时
-scripts/            客户端及真实 M2/M3/M4 验证入口
-tests/              unit、contract、privacy 与 failure 测试
-workflows/          固定摘要的 T2V/I2V workflow
+app/                Gateway, scheduling, Worker, storage, and security code
+custom_nodes/       reviewed private ComfyUI nodes
+deploy/             runtime locks, launchers, patches, and deployment checks
+h3_private_runtime/ minimal runtime copied into Worker tmpfs
+scripts/            client and real-host validation commands
+tests/              unit, contract, privacy, and failure tests
+workflows/          digest-pinned T2V and I2V workflows
 ```
 
-## 文档
+## Documentation
 
-- [客户端 API](./H3_Private_Server_CLIENT_API.md)
-- [产品需求文档](./H3_Private_Server_PRD.md)
-- [P0 优先级计划](./H3_Private_Server_PRIORITY_PLAN.md)
-- [开发进度与验收证据](./H3_Private_Server_PROGRESS.md)
-- [P0 前置检查](./H3_Private_Server_P0_PREFLIGHT.md)
-- [M2 单卡运行时](./deploy/m2/README.md)
-- [M4 四卡部署](./deploy/m4/README.md)
+- [Client API](./H3_Private_Server_CLIENT_API.md)
+- [Product requirements](./H3_Private_Server_PRD.md)
+- [Priority plan](./H3_Private_Server_PRIORITY_PLAN.md)
+- [Progress and validation evidence](./H3_Private_Server_PROGRESS.md)
+- [Preflight record](./H3_Private_Server_P0_PREFLIGHT.md)
+- [Single-GPU runtime guide](./deploy/m2/README.md)
+- [Four-GPU deployment guide](./deploy/m4/README.md)
 
-## 许可证
+## License
 
-模型权重不包含在本仓库中。下载、运行或对外提供 MiniMax H3 前，请独立审查其模型许可证、Acceptable Use Policy、地域、主体及 Hosted Service 要求。
+Model weights are not included. Before downloading, running, or serving MiniMax H3, independently review the model license, Acceptable Use Policy, territory restrictions, deployment entity, and hosted-service obligations.
 
-本仓库当前尚未包含代码 `LICENSE` 文件。在明确选择并加入代码许可证前，公开可见不等同于已授予复制、修改或再分发许可。
+This repository does not currently include a code `LICENSE` file. Public visibility does not grant permission to copy, modify, or redistribute the code until an explicit license is added.
