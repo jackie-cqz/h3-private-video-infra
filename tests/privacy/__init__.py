@@ -1,0 +1,2 @@
+"""Zero-persistence regression tests."""
+

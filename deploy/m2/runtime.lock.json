@@ -1,0 +1,135 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-08-13",
+  "comfyui": {
+    "version": "0.32.0",
+    "commit": "c2bcbecd82ec5ae66594340b395c24ef0217b238",
+    "requirements_sha256": "7380431c1c1849d2ffc8d3dccf0b64558213c42a9d447a25900fec8d81faa059",
+    "patch": {
+      "path": "deploy/m2/patches/comfyui-zero-persistence.patch",
+      "sha256": "43e5cbf44f40699ebd98542c7761a17dc98861a59b2d76311e38983d8f9ac91a",
+      "files": [
+        {
+          "path": "comfy/model_management.py",
+          "sha256": "16d3c6e50d1d958c6260d8e724b987af3908e43d3612e7da0c94e9fa966552f2"
+        },
+        {
+          "path": "execution.py",
+          "sha256": "63996e9f481ac1db67e0b970a217c6e6e6ebf0b41acaa6e4c1ca775a25213ef4"
+        },
+        {
+          "path": "main.py",
+          "sha256": "5287f5353966cf7de9872d3c5bc5892aba5c50e04f986452d0c5bbf7bbdb2112"
+        }
+      ]
+    }
+  },
+  "workflow": {
+    "official_commit": "5c75d9f137bb27706a70dd337dac6249b2e51ded",
+    "official_sha256": "31ab33fdb053a7834cc866bd7aa08b887518fc656e4a796c89779c6b5e1786e6",
+    "private_template": "workflows/h3_t2v_v1.json",
+    "private_template_sha256": "5da4851c5d2ec4ca0f81209f12622c025ce1d5c98b25a95ea95c23e41c2429ee",
+    "official_i2v_sha256": "bb71aecdd3c0b62e56eafe03acb14d1cfeabec7072eaed9cbdf473c2aaf73009",
+    "private_i2v_template": "workflows/h3_i2v_v1.json",
+    "private_i2v_template_sha256": "dc78c288fa99572bed4214389f266b110e197aff6c8aee1aa1537c8c2ad17e5d"
+  },
+  "private_runtime": {
+    "artifacts": [
+      {
+        "path": "custom_nodes/h3_private_nodes/__init__.py",
+        "sha256": "7fbe663e7f0dd69b64042c6933e80972d11813adf4b449c7d482401f26cd3cb7"
+      },
+      {
+        "path": "custom_nodes/h3_private_nodes/nodes.py",
+        "sha256": "763e6b5badd417729c00e434b3d06ef717cdced84273c1c1b4e3cb5d2a94d7c2"
+      },
+      {
+        "path": "custom_nodes/h3_private_nodes/README.md",
+        "sha256": "71c80571fcc1dc438b23330cd0e271e5be9789357d05495e110052c68a7f7026"
+      },
+      {
+        "path": "h3_private_runtime/__init__.py",
+        "sha256": "8718ddfad7d3feb44fe8ed4bb374ca8c329573efd2c23ce09e87e5fa5c3e13bd"
+      },
+      {
+        "path": "h3_private_runtime/ffmpeg_pipe.py",
+        "sha256": "e36fc72f47c1d6d84a938f71e9b866d375507c01acd195c97ea07ddfbb28944c"
+      }
+    ]
+  },
+  "python": "3.13.11",
+  "profiles": {
+    "production_int8": {
+      "torch": "2.11.0+cu130",
+      "torchvision": "0.26.0+cu130",
+      "torchaudio": "2.11.0+cu130",
+      "cuda_runtime": "13.0",
+      "minimum_driver_branch": 580,
+      "diffusion_model": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+      "current_host_ready": false
+    },
+    "compatibility_fp8": {
+      "torch": "2.10.0+cu126",
+      "torchvision": "0.25.0+cu126",
+      "torchaudio": "2.10.0+cu126",
+      "cuda_runtime": "12.6",
+      "minimum_driver_branch": 560,
+      "diffusion_model": "minimax_h3_fl2va_pruned_fp8_scaled.safetensors",
+      "current_host_ready": true,
+      "qualification": "qualified_m2_baseline_2026-08-13"
+    }
+  },
+  "packages": {
+    "comfy-kitchen": "0.2.30",
+    "comfy-aimdo": "0.4.13",
+    "comfyui-workflow-templates": "0.11.39",
+    "comfyui-frontend-package": "1.48.7",
+    "comfyui-embedded-docs": "0.5.9"
+  },
+  "model_repository": {
+    "id": "Comfy-Org/MiniMax-H3",
+    "revision": "014cd40f7e177756c6b2473c0d93b1c89a790dd2"
+  },
+  "models": [
+    {
+      "path": "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+      "size_bytes": 20970379616,
+      "sha256": "e889202c41dafb67b10d67b97f0d8541508036a6090af23425a5c2615d03c47a",
+      "profiles": ["production_int8", "ab_benchmark"]
+    },
+    {
+      "path": "diffusion_models/minimax_h3_fl2va_pruned_fp8_scaled.safetensors",
+      "size_bytes": 20958205608,
+      "sha256": "12944c1f7791637e7de12208aef04da82bd26b95271b1b47d817364315ade993",
+      "profiles": ["compatibility_fp8", "ab_benchmark"]
+    },
+    {
+      "path": "text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+      "size_bytes": 15687142551,
+      "sha256": "35a88d51044231fe332301d7a62aa81e3f2cba62febeb446e2c1e3e0ef76f2c6",
+      "profiles": ["production_int8", "compatibility_fp8", "ab_benchmark"]
+    },
+    {
+      "path": "vae/minimax_h3_video_vae_fp16.safetensors",
+      "size_bytes": 5207808496,
+      "sha256": "7c1f131492e7eddacaac9069a61b81bdd39de5cc96561e677c5eab1cdce5e522",
+      "profiles": ["production_int8", "compatibility_fp8", "ab_benchmark"]
+    },
+    {
+      "path": "vae/minimax_h3_audio_vae_fp32.safetensors",
+      "size_bytes": 605254808,
+      "sha256": "8e505d95dd1561d47abd43d4238fd40d9bb1ae9e147ed0a4cba778d76ae4db48",
+      "profiles": ["production_int8", "compatibility_fp8", "ab_benchmark"]
+    }
+  ],
+  "media": {
+    "ffmpeg": "4.2.7-0ubuntu0.1",
+    "video": "H.264 yuv420p 24fps",
+    "audio": "AAC-LC 32000Hz stereo",
+    "container": "fragmented MP4 over anonymous stdout pipe"
+  },
+  "privacy": {
+    "comfy_cache_mode": "none",
+    "rationale": "Never retain user tensors in ComfyUI node caches between jobs"
+  }
+}

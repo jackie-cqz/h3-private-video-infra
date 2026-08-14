@@ -1,0 +1,166 @@
+diff --git a/execution.py b/execution.py
+index 0b85896..1374d27 100644
+--- a/execution.py
++++ b/execution.py
+@@ -627,30 +627,23 @@ async def execute(server, dynprompt, caches, current_item, extra_data, executed,
+         return (ExecutionResult.FAILURE, error_details, iex)
+     except Exception as ex:
+         typ, _, tb = sys.exc_info()
+-        exception_type = full_type_name(typ)
+         input_data_formatted = {}
+-        if input_data_all is not None:
+-            input_data_formatted = {}
+-            for name, inputs in input_data_all.items():
+-                input_data_formatted[name] = [format_value(x) for x in inputs]
+ 
+-        logging.error(f"!!! Exception during processing !!! {ex}")
+-        logging.error(traceback.format_exc())
+-        tips = ""
++        # H3 private Worker: exception text, tracebacks and formatted inputs
++        # may contain prompts, model paths or media-derived values.
++        logging.error("H3_PRIVATE_EXECUTION_FAILED")
+ 
+-        if comfy.model_management.is_oom(ex):
++        is_oom = comfy.model_management.is_oom(ex)
++        if is_oom:
+-            tips = "This error means you ran out of memory on your GPU.\n\nTIPS: If the workflow worked before you might have accidentally set the batch_size to a large number."
+             logging.info("Memory summary:\n{}".format(comfy.model_management.debug_memory_summary()))
+             logging.error("Got an OOM, unloading all loaded models.")
+             comfy.model_management.unload_all_models()
+-        elif isinstance(ex, RuntimeError) and ("mat1 and mat2 shapes" in str(ex)) and "Sampler" in class_type:
+-            tips = "\n\nTIPS: If you have any \"Load CLIP\" or \"*CLIP Loader\" nodes in your workflow connected to this sampler node make sure the correct file(s) and type is selected."
+ 
+         error_details = {
+             "node_id": real_node_id,
+-            "exception_message": "{}\n{}".format(ex, tips),
+-            "exception_type": exception_type,
+-            "traceback": traceback.format_tb(tb),
++            "exception_message": "H3_PRIVATE_EXECUTION_FAILED",
++            "exception_type": "H3_PRIVATE_GPU_OOM" if is_oom else "H3_PRIVATE_EXECUTION_FAILED",
++            "traceback": [],
+             "current_inputs": input_data_formatted
+         }
+ 
+@@ -672,6 +664,8 @@ class PromptExecutor:
+     def reset(self):
+         self.caches = CacheSet(cache_type=self.cache_type, cache_args=self.cache_args)
+         self.status_messages = []
++        # H3 private Worker: release any output/meta references at every reset.
++        self.history_result = {}
+         self.success = True
+ 
+     def add_message(self, event, data: dict, broadcast: bool):
+diff --git a/main.py b/main.py
+index 361b1fc..7119abf 100644
+--- a/main.py
++++ b/main.py
+@@ -373,16 +373,17 @@ def prompt_worker(q, server_instance):
+ 
+             need_gc = True
+ 
+-            remove_sensitive = lambda prompt: prompt[:5] + prompt[6:]
++            # H3 private Worker retains only terminal status in history.
++            remove_sensitive = lambda prompt: (
++                prompt[0], prompt[1], {}, {}, [], {}
++            )
++            execution_succeeded = e.success
+             q.task_done(item_id,
+-                        e.history_result,
++                        {},
+                         status=execution.PromptQueue.ExecutionStatus(
+-                            status_str='success' if e.success else 'error',
+-                            completed=e.success,
+-                            messages=e.status_messages), process_item=remove_sensitive)
+-            if server_instance.client_id is not None:
+-                server_instance.send_sync("executing", {"node": None, "prompt_id": prompt_id}, server_instance.client_id)
+-
++                            status_str='h3_private_cleaning',
++                            completed=False,
++                            messages=[]), process_item=remove_sensitive)
+             current_time = time.perf_counter()
+             execution_time = current_time - execution_start_time
+ 
+@@ -397,6 +398,34 @@ def prompt_worker(q, server_instance):
+                 paths = _collect_output_absolute_paths(e.history_result)
+                 register_output_files(paths, job_id=prompt_id)
+ 
++            # H3 private Worker runs with --cache-none.  Reset and explicitly
++            # drop prompt_worker locals before the next blocking q.get().
++            e.reset()
++            queue_item = None
++            item = None
++            sensitive = None
++            extra_data = None
++            remove_sensitive = None
++            paths = None
++
++            # Publish terminal history only after all sensitive references
++            # above are gone.  This is also the WS-loss cleanup barrier.
++            with q.mutex:
++                history_record = q.history.get(prompt_id)
++                if history_record is not None:
++                    history_record["status"] = {
++                        "status_str": "success" if execution_succeeded else "error",
++                        "completed": execution_succeeded,
++                        "messages": [],
++                    }
++            execution_succeeded = None
++            history_record = None
++
++            # This post-reset event is the private Gateway's observable cache
++            # cleanup barrier.  READY cannot commit before it arrives.
++            if server_instance.client_id is not None:
++                server_instance.send_sync("executing", {"node": None, "prompt_id": prompt_id}, server_instance.client_id)
++
+         flags = q.get_flags()
+         free_memory = flags.get("free_memory", False)
+ 
+diff --git a/comfy/model_management.py b/comfy/model_management.py
+index 6559942..45cdbb3 100644
+--- a/comfy/model_management.py
++++ b/comfy/model_management.py
+@@ -864,26 +864,34 @@ def free_memory(memory_required, device, keep_loaded=[], for_dynamic=False, pins
+         shift_model = current_loaded_models[i]
+         if device is None or shift_model.device == device:
+             if shift_model not in keep_loaded and not shift_model.is_dead():
+-                can_unload.append((-shift_model.model_offloaded_memory(), sys.getrefcount(shift_model.model), shift_model.model_memory(), i))
++                # H3 private Worker: dynamic unload can mutate the global model
++                # list while one item is being offloaded.  Keep stable object
++                # references instead of stale indices so cancel->scrub cannot
++                # terminate the prompt worker with IndexError.
++                can_unload.append((-shift_model.model_offloaded_memory(), sys.getrefcount(shift_model.model), shift_model.model_memory(), i, shift_model))
+                 shift_model.currently_used = False
+ 
+     can_unload_sorted = sorted(can_unload)
+     for x in can_unload_sorted:
+-        i = x[-1]
++        shift_model = x[-1]
++        if shift_model not in current_loaded_models:
++            continue
+         memory_to_free = 1e32
+         if not DISABLE_SMART_MEMORY or device is None:
+             memory_to_free = 0 if device is None else memory_required - get_free_memory(device)
+-            if current_loaded_models[i].model.is_dynamic() and for_dynamic:
++            if shift_model.model.is_dynamic() and for_dynamic:
+                 #don't actually unload dynamic models for the sake of other dynamic models
+                 #as that works on-demand.
+-                memory_required -= current_loaded_models[i].model.loaded_size()
++                memory_required -= shift_model.model.loaded_size()
+                 memory_to_free = 0
+-        if memory_to_free > 0 and current_loaded_models[i].model_unload(memory_to_free):
+-            logging.debug(f"Unloading {current_loaded_models[i].model.model.__class__.__name__}")
+-            unloaded_model.append(i)
+-
+-    for i in sorted(unloaded_model, reverse=True):
+-        unloaded_models.append(current_loaded_models.pop(i))
++        if memory_to_free > 0 and shift_model.model_unload(memory_to_free):
++            logging.debug(f"Unloading {shift_model.model.model.__class__.__name__}")
++            unloaded_model.append(shift_model)
++
++    for shift_model in unloaded_model:
++        if shift_model in current_loaded_models:
++            current_loaded_models.remove(shift_model)
++            unloaded_models.append(shift_model)
+ 
+     if not for_dynamic and pins_required > 0:
+         ensure_pin_budget(pins_required)

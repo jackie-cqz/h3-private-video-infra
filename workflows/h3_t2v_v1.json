@@ -1,0 +1,168 @@
+{
+  "manifest": {
+    "schema_version": 1,
+    "template_id": "h3_t2v_v1",
+    "mode": "t2v",
+    "format": "comfyui_api_prompt",
+    "runtime_status": "requires_private_nodes",
+    "official_source": {
+      "url": "https://raw.githubusercontent.com/Comfy-Org/workflow_templates/main/templates/video_minimax_h3_t2v.json",
+      "etag": "e7c76e5a2b883d7aaeaeb04bab377586acabf393b0a19b7a517718164c7e81e6",
+      "content_length": 42197,
+      "sha256": "31ab33fdb053a7834cc866bd7aa08b887518fc656e4a796c89779c6b5e1786e6",
+      "note": "Converted from the official UI/subgraph workflow to API prompt format; outer SaveVideo is not included."
+    },
+    "fixed_models": {
+      "diffusion": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+      "text_encoder": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+      "video_vae": "minimax_h3_video_vae_fp16.safetensors",
+      "audio_vae": "minimax_h3_audio_vae_fp32.safetensors"
+    },
+    "callback": {
+      "host": "127.0.0.1",
+      "default_port": 9188,
+      "client_configurable": false
+    },
+    "mutable_inputs": {
+      "prompt": ["104", "prompt"],
+      "width": ["104", "width"],
+      "height": ["104", "height"],
+      "frame_count": ["104", "length"],
+      "seed": ["15", "noise_seed"],
+      "steps": ["9", "steps"],
+      "audio": ["92", "audio_enabled"],
+      "private_callback_token": [["93", "callback_token"], ["92", "callback_token"]]
+    },
+    "required_private_nodes": {
+      "PrivateProgressBridge": "runtime_required",
+      "PrivateVideoStreamOutput": "runtime_required"
+    },
+    "forbidden_capabilities": [
+      "arbitrary_node_graph",
+      "client_model_selection",
+      "client_path_selection",
+      "file_input",
+      "file_output",
+      "client_controlled_network_request",
+      "preview",
+      "python_expression",
+      "shell_execution"
+    ]
+  },
+  "prompt": {
+    "6": {
+      "class_type": "UNETLoader",
+      "inputs": {
+        "unet_name": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+        "weight_dtype": "default"
+      }
+    },
+    "13": {
+      "class_type": "CLIPLoader",
+      "inputs": {
+        "clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+        "type": "minimax",
+        "device": "default"
+      }
+    },
+    "11": {
+      "class_type": "VAELoader",
+      "inputs": {
+        "vae_name": "minimax_h3_video_vae_fp16.safetensors"
+      }
+    },
+    "24": {
+      "class_type": "VAELoader",
+      "inputs": {
+        "vae_name": "minimax_h3_audio_vae_fp32.safetensors"
+      }
+    },
+    "104": {
+      "class_type": "MiniMaxH3ImageToVideo",
+      "inputs": {
+        "clip": ["13", 0],
+        "vae": ["11", 0],
+        "prompt": "__H3_PRIVATE_PROMPT__",
+        "width": "__H3_PRIVATE_WIDTH__",
+        "height": "__H3_PRIVATE_HEIGHT__",
+        "length": "__H3_PRIVATE_FRAME_COUNT__"
+      }
+    },
+    "15": {
+      "class_type": "RandomNoise",
+      "inputs": {
+        "noise_seed": "__H3_PRIVATE_SEED__"
+      }
+    },
+    "17": {
+      "class_type": "KSamplerSelect",
+      "inputs": {
+        "sampler_name": "res_multistep"
+      }
+    },
+    "9": {
+      "class_type": "BasicScheduler",
+      "inputs": {
+        "model": ["6", 0],
+        "scheduler": "simple",
+        "steps": "__H3_PRIVATE_STEPS__",
+        "denoise": 1.0
+      }
+    },
+    "16": {
+      "class_type": "BasicGuider",
+      "inputs": {
+        "model": ["6", 0],
+        "conditioning": ["104", 0]
+      }
+    },
+    "14": {
+      "class_type": "SamplerCustomAdvanced",
+      "inputs": {
+        "noise": ["15", 0],
+        "guider": ["16", 0],
+        "sampler": ["17", 0],
+        "sigmas": ["9", 0],
+        "latent_image": ["104", 1]
+      }
+    },
+    "10": {
+      "class_type": "VAEDecode",
+      "inputs": {
+        "samples": ["14", 0],
+        "vae": ["11", 0]
+      }
+    },
+    "23": {
+      "class_type": "VAEDecodeAudio",
+      "inputs": {
+        "samples": ["14", 0],
+        "vae": ["24", 0]
+      }
+    },
+    "91": {
+      "class_type": "CreateVideo",
+      "inputs": {
+        "images": ["10", 0],
+        "audio": ["23", 0],
+        "fps": 24.0,
+        "bit_depth": 8
+      }
+    },
+    "93": {
+      "class_type": "PrivateProgressBridge",
+      "inputs": {
+        "video": ["91", 0],
+        "callback_token": "__H3_PRIVATE_CALLBACK_TOKEN__"
+      }
+    },
+    "92": {
+      "class_type": "PrivateVideoStreamOutput",
+      "inputs": {
+        "video": ["93", 0],
+        "callback_token": "__H3_PRIVATE_CALLBACK_TOKEN__",
+        "audio_enabled": "__H3_PRIVATE_AUDIO_ENABLED__"
+      }
+    }
+  }
+}

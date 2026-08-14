@@ -1,0 +1,56 @@
+"""Strict ComfyUI integration boundaries."""
+
+from app.comfy.i2v_workflow_compiler import (
+    I2V_ALLOWED_NODE_TYPES,
+    I2V_REQUIRED_NODE_TYPES,
+    I2V_REQUIRED_PRIVATE_NODE_TYPES,
+    I2V_TEMPLATE_ID,
+    I2VWorkflowCompiler,
+    I2VWorkflowParameters,
+)
+
+from app.comfy.workflow_compiler import (
+    ALLOWED_NODE_TYPES,
+    DEFAULT_CALLBACK_HOST,
+    DEFAULT_CALLBACK_PORT,
+    FORBIDDEN_NODE_TYPES,
+    FP8_DIFFUSION_MODEL,
+    REQUIRED_NODE_TYPES,
+    REQUIRED_PRIVATE_NODE_TYPES,
+    TEMPLATE_ID,
+    CompiledWorkflow,
+    InvalidWorkflowParameters,
+    PrivateCallbackToken,
+    T2VWorkflowCompiler,
+    T2VModelVariant,
+    T2VWorkflowParameters,
+    TemplateIntegrityError,
+    WorkflowNotReadyError,
+    frame_count_for_duration,
+)
+
+__all__ = [
+    "ALLOWED_NODE_TYPES",
+    "CompiledWorkflow",
+    "DEFAULT_CALLBACK_HOST",
+    "DEFAULT_CALLBACK_PORT",
+    "FORBIDDEN_NODE_TYPES",
+    "FP8_DIFFUSION_MODEL",
+    "InvalidWorkflowParameters",
+    "I2V_ALLOWED_NODE_TYPES",
+    "I2V_REQUIRED_NODE_TYPES",
+    "I2V_REQUIRED_PRIVATE_NODE_TYPES",
+    "I2V_TEMPLATE_ID",
+    "I2VWorkflowCompiler",
+    "I2VWorkflowParameters",
+    "PrivateCallbackToken",
+    "REQUIRED_NODE_TYPES",
+    "REQUIRED_PRIVATE_NODE_TYPES",
+    "T2VWorkflowCompiler",
+    "T2VModelVariant",
+    "T2VWorkflowParameters",
+    "TemplateIntegrityError",
+    "TEMPLATE_ID",
+    "WorkflowNotReadyError",
+    "frame_count_for_duration",
+]
