@@ -250,6 +250,6 @@ workflows/          固定摘要的 T2V/I2V workflow
 
 ## 许可证
 
-仓库不包含模型权重。下载、运行或提供 MiniMax H3 服务前，请独立审查模型许可证、Acceptable Use Policy、地域限制、部署主体和 Hosted Service 义务。
+本仓库源代码采用 [MIT License](../LICENSE)。
 
-本仓库当前尚未包含代码 `LICENSE` 文件。在明确加入许可证前，公开可见不代表已经授予复制、修改或再分发代码的权利。
+仓库不包含模型权重，模型权重也不受本代码许可证覆盖。下载、运行或提供 MiniMax H3 服务前，请独立审查模型许可证、Acceptable Use Policy、地域限制、部署主体和 Hosted Service 义务。

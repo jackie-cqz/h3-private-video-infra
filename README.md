@@ -250,6 +250,6 @@ workflows/          digest-pinned T2V and I2V workflows
 
 ## License
 
-Model weights are not included. Before downloading, running, or serving MiniMax H3, independently review the model license, Acceptable Use Policy, territory restrictions, deployment entity, and hosted-service obligations.
+The source code in this repository is licensed under the [MIT License](./LICENSE).
 
-This repository does not currently include a code `LICENSE` file. Public visibility does not grant permission to copy, modify, or redistribute the code until an explicit license is added.
+Model weights are not included and are not covered by this code license. Before downloading, running, or serving MiniMax H3, independently review the model license, Acceptable Use Policy, territory restrictions, deployment entity, and hosted-service obligations.
